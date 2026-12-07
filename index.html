@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Link Maker</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Link Maker">
+<meta name="theme-color" content="#0f0f0f">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;font-family:-apple-system,system-ui,sans-serif;background:#0f0f0f;color:#fff;display:flex;justify-content:center}
+  main{width:100%;max-width:520px;padding:28px 20px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:#aaa;font-size:14px;margin:0 0 20px}
+  label{display:block;font-size:13px;color:#aaa;margin:16px 0 6px}
+  input{width:100%;padding:14px;font-size:16px;border-radius:12px;border:1px solid #333;background:#1c1c1c;color:#fff}
+  input:focus{outline:2px solid #f00;border-color:transparent}
+  .row{display:flex;gap:8px;margin-top:10px}
+  button,.btn{flex:1;padding:14px;font-size:16px;font-weight:600;border-radius:12px;border:0;cursor:pointer;text-align:center;text-decoration:none}
+  .primary{background:#f00;color:#fff}
+  .ghost{background:#272727;color:#fff}
+  #result{display:none;margin-top:24px;padding:16px;border-radius:16px;background:#1c1c1c}
+  #result img{width:100%;border-radius:10px;margin-bottom:10px}
+  #title{font-size:14px;color:#ccc;margin:0 0 8px}
+  #link{word-break:break-all;font-size:15px;color:#3ea6ff;margin:8px 0 0}
+  .err{color:#ff6b6b;font-size:14px;min-height:20px;margin-top:8px}
+  .tip{color:#777;font-size:13px;margin-top:28px;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+  <h1>Link Maker</h1>
+  <p class="sub">Paste a YouTube link. Get one that opens the YouTube app from Instagram and Facebook.</p>
+
+  <label for="url">YouTube link</label>
+  <input id="url" type="url" inputmode="url" placeholder="https://youtu.be/…" autocomplete="off">
+  <div class="row">
+    <button class="ghost" id="paste" type="button">Paste</button>
+    <button class="primary" id="go" type="button">Make link</button>
+  </div>
+  <div class="err" id="err"></div>
+
+  <div id="result">
+    <img id="thumb" alt="">
+    <p id="title"></p>
+    <label for="slug">Link name (you can edit)</label>
+    <input id="slug" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p id="link"></p>
+    <div class="row">
+      <button class="primary" id="copy" type="button">Copy link</button>
+      <a class="btn ghost" id="test" target="_blank" rel="noopener">Test</a>
+    </div>
+  </div>
+
+  <p class="tip">Tip: on your phone, tap Share → "Add to Home Screen" to keep this as an app.</p>
+</main>
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var current = null;
+
+function videoId(text) {
+  text = (text || '').trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return { id: text, t: '' };
+  var u;
+  try { u = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text); } catch (e) { return null; }
+  var host = u.hostname.replace(/^(www|m|music)\./, '');
+  var id = '';
+  if (host === 'youtu.be') id = u.pathname.split('/')[1];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    id = u.searchParams.get('v') || '';
+    var m = u.pathname.match(/^\/(shorts|live|embed|v)\/([^/?#]+)/);
+    if (!id && m) id = m[2];
+  }
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id || '')) return null;
+  var t = (u.searchParams.get('t') || u.searchParams.get('start') || '').replace(/s$/, '');
+  return { id: id, t: /^\d+$/.test(t) ? t : '' };
+}
+
+function slugify(title) {
+  var s = (title || '').split(/\s[|•]\s|\s\|\s?/)[0];
+  s = s.replace(/godgodo/ig, ' ')
+       .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+       .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length > 40) s = s.slice(0, 40).replace(/-[^-]*$/, '');
+  return s;
+}
+
+function render() {
+  if (!current) return;
+  var slug = slugify($('slug').value.replace(/-/g, ' ')) || '';
+  var link = location.origin + '/' + (slug ? slug + '-' : '') + current.id + (current.t ? '?t=' + current.t : '');
+  $('link').textContent = link;
+  $('test').href = link;
+  current.link = link;
+}
+
+async function make() {
+  $('err').textContent = '';
+  var v = videoId($('url').value);
+  if (!v) { $('err').textContent = "That doesn't look like a YouTube link."; $('result').style.display = 'none'; return; }
+  current = v;
+  $('thumb').src = 'https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg';
+  $('title').textContent = 'Getting title…';
+  $('slug').value = '';
+  $('result').style.display = 'block';
+  render();
+  try {
+    var r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + v.id));
+    var j = await r.json();
+    if (current !== v) return;
+    $('title').textContent = j.title;
+    $('slug').value = slugify(j.title);
+  } catch (e) {
+    $('title').textContent = "Couldn't get the title. Type a link name below.";
+  }
+  render();
+}
+
+$('go').onclick = make;
+$('url').addEventListener('keydown', function (e) { if (e.key === 'Enter') make(); });
+$('url').addEventListener('paste', function () { setTimeout(make, 0); });
+$('slug').addEventListener('input', render);
+$('paste').onclick = async function () {
+  try { $('url').value = await navigator.clipboard.readText(); make(); }
+  catch (e) { $('url').focus(); $('err').textContent = 'Tap the box and paste.'; }
+};
+$('copy').onclick = async function () {
+  if (!current) return;
+  try { await navigator.clipboard.writeText(current.link); }
+  catch (e) {
+    var ta = document.createElement('textarea'); ta.value = current.link;
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  $('copy').textContent = 'Copied ✓';
+  setTimeout(function () { $('copy').textContent = 'Copy link'; }, 1500);
+};
+</script>
+</body>
+</html>
