@@ -29,6 +29,9 @@
   #title{font-size:14px;color:#ccc;margin:0 0 8px}
   #link{word-break:break-all;font-size:15px;color:#3ea6ff;margin:8px 0 0}
   .err{color:#ff6b6b;font-size:14px;min-height:20px;margin-top:8px}
+  .full{display:block;margin-top:14px;font-size:15px}
+  .note{color:#999;font-size:13px;line-height:1.45;margin:8px 0 4px}
+  .ok{color:#4cd964}
   .tip{color:#777;font-size:13px;margin-top:28px;line-height:1.5}
 </style>
 </head>
@@ -51,6 +54,8 @@
     <label for="slug">Link name (you can edit)</label>
     <input id="slug" autocomplete="off" autocapitalize="off" spellcheck="false">
     <p id="link"></p>
+    <a class="btn ghost full" id="preview" target="_blank" rel="noopener">Add thumbnail preview (for WhatsApp, Facebook, Instagram)</a>
+    <p class="note" id="pstatus">Opens GitHub. Make sure you're logged in as godgodo, then tap the green <b>Commit changes</b> button (twice if it asks). Come back here; this page checks every few seconds.</p>
     <div class="row">
       <button class="primary" id="copy" type="button">Copy link</button>
       <a class="btn ghost" id="test" target="_blank" rel="noopener">Test</a>
@@ -90,6 +95,35 @@ function slugify(title) {
   return s;
 }
 
+var REPO = 'https://github.com/godgodo/godgodo.github.io';
+function esc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function pageHtml(id, title) {
+  var t = esc(title || 'godgodo on YouTube');
+  var img = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="robots" content="noindex">\n' +
+    '<title>' + t + '</title>\n<meta property="og:title" content="' + t + '">\n' +
+    '<meta property="og:description" content="Watch on YouTube">\n<meta property="og:type" content="video.other">\n' +
+    '<meta property="og:image" content="' + img + '">\n<meta property="og:image:width" content="480">\n<meta property="og:image:height" content="360">\n' +
+    '<meta name="twitter:card" content="summary_large_image">\n<link rel="stylesheet" href="/video.css">\n</head>\n<body>\n<main>\n' +
+    '<img id="thumb" src="' + img + '" alt="">\n<p>Opening YouTube…</p>\n' +
+    '<a class="btn" id="open" href="#">Open in YouTube app</a><br>\n' +
+    '<a class="small" id="web" href="https://www.youtube.com/watch?v=' + id + '">Watch in browser instead</a>\n</main>\n' +
+    '<script>window.VIDEO_ID="' + id + '";<\/script>\n<script src="/open.js"><\/script>\n</body>\n</html>\n';
+}
+var pollTimer = null;
+function checkPreview(path, tries) {
+  clearTimeout(pollTimer);
+  fetch('/' + path + '/?check=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+    if (current && current.path === path && r.ok) {
+      $('pstatus').innerHTML = '<span class="ok">✓ Thumbnail preview is live. Copy the link and share.</span>';
+      $('preview').style.display = 'none';
+    } else if (tries > 0 && current && current.path === path) {
+      pollTimer = setTimeout(function () { checkPreview(path, tries - 1); }, 5000);
+    }
+  }).catch(function () {});
+}
+
 function render() {
   if (!current) return;
   var slug = slugify($('slug').value.replace(/-/g, ' ')) || '';
@@ -97,6 +131,12 @@ function render() {
   $('link').textContent = link;
   $('test').href = link;
   current.link = link;
+  current.path = (slug ? slug + '-' : '') + current.id;
+  $('preview').href = REPO + '/new/main?filename=' + encodeURIComponent(current.path + '/index.html') +
+    '&value=' + encodeURIComponent(pageHtml(current.id, current.title));
+  $('preview').style.display = '';
+  $('pstatus').innerHTML = "Opens GitHub. Make sure you're logged in as godgodo, then tap the green <b>Commit changes</b> button (twice if it asks). Come back here; this page checks every few seconds.";
+  checkPreview(current.path, 0);
 }
 
 async function make() {
@@ -114,6 +154,7 @@ async function make() {
     var j = await r.json();
     if (current !== v) return;
     $('title').textContent = j.title;
+    v.title = j.title.split(/\s\|\s?/)[0].trim();
     $('slug').value = slugify(j.title);
   } catch (e) {
     $('title').textContent = "Couldn't get the title. Type a link name below.";
@@ -125,6 +166,7 @@ $('go').onclick = make;
 $('url').addEventListener('keydown', function (e) { if (e.key === 'Enter') make(); });
 $('url').addEventListener('paste', function () { setTimeout(make, 0); });
 $('slug').addEventListener('input', render);
+$('preview').addEventListener('click', function () { if (current) setTimeout(function () { checkPreview(current.path, 60); }, 8000); });
 $('paste').onclick = async function () {
   try { $('url').value = await navigator.clipboard.readText(); make(); }
   catch (e) { $('url').focus(); $('err').textContent = 'Tap the box and paste.'; }
