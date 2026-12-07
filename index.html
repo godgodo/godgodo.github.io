@@ -154,7 +154,7 @@ async function make() {
     var j = await r.json();
     if (current !== v) return;
     $('title').textContent = j.title;
-    v.title = j.title.split(/\s\|\s?/)[0].trim();
+    v.title = j.title;
     $('slug').value = slugify(j.title);
   } catch (e) {
     $('title').textContent = "Couldn't get the title. Type a link name below.";
